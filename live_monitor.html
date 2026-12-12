@@ -1,0 +1,402 @@
+{% extends "layout.html" %}
+{% block title %}Live Monitor — JunctionIQ{% endblock %}
+{% block header_title %}Live Intersection Monitor — J1 (MG Road &amp; Residency){% endblock %}
+
+{% block content %}
+<div id="liveRoot"
+     data-phase="{{ state.active_phase }}"
+     data-timer="{{ state.phase_timer }}"
+     data-qn="{{ state.queues.N }}"
+     data-qs="{{ state.queues.S }}"
+     data-qe="{{ state.queues.E }}"
+     data-qw="{{ state.queues.W }}"
+     data-wn="{{ state.max_wait_dir.N }}"
+     data-ws="{{ state.max_wait_dir.S }}"
+     data-we="{{ state.max_wait_dir.E }}"
+     data-ww="{{ state.max_wait_dir.W }}"
+     data-emerg="{% if state.emergency.active %}1{% else %}0{% endif %}">
+
+  <div class="grid-4">
+    <div class="panel">
+      <div class="stat-label">Vehicles (N / S / E / W)</div>
+      <div class="stat-val" id="kpiVehicles">{{ total_vehicles }}</div>
+      <div class="stat-sub" id="kpiPerArm">N:{{ state.queues.N }} · S:{{ state.queues.S }} · E:{{ state.queues.E }} · W:{{ state.queues.W }}</div>
+    </div>
+
+    <div class="panel">
+      <div class="stat-label">
+        Avg Wait &amp; Wait Score
+        <span class="tooltip-wrap">
+          <button type="button" class="q-btn" id="waitTipBtn">?</button>
+          <span class="q-tip">
+            Wait Score is a cumulative congestion/delay index (lower is better): ~485 for fixed timing and ~99-107 in AI Mode.
+          </span>
+        </span>
+      </div>
+      <div class="stat-val" id="kpiAvgWait">{{ state.avg_wait }}s</div>
+      <div class="stat-sub" id="kpiWaitScore">Wait Score: {{ state.wait_score }} ({{ improvement_pct }}% vs 485)</div>
+    </div>
+
+    <div class="panel">
+      <div class="stat-label">Total Queue Length</div>
+      <div class="stat-val" id="kpiQueue">{{ total_queue }}</div>
+      <div class="stat-sub" id="kpiPhaseTimer">Active Phase: {{ state.active_phase }} GREEN ({{ state.phase_timer }}s)</div>
+    </div>
+
+    <div class="panel">
+      <div class="stat-label">Scenario &amp; Priority</div>
+      <div class="stat-val" id="kpiScenario">{{ state.scenario }}</div>
+      <div class="stat-sub" id="kpiEmerg">{% if state.emergency.active %}Ambulance Priority ACTIVE{% else %}Normal Dispatch{% endif %}</div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;">
+      <div>
+        <button class="btn btn-primary" type="button" id="btnStart">Start</button>
+        <button class="btn" type="button" id="btnPause">Pause</button>
+        <button class="btn btn-danger" type="button" id="btnReset">Reset</button>
+        <button class="btn" type="button" id="btnViewMode">View: 3D</button>
+      </div>
+      <div>
+        <span class="stat-sub">Speed: <strong id="speedVal">{{ state.speed }}x</strong></span>
+        <input id="speedSlider" type="range" min="0.5" max="3.0" step="0.5" value="{{ state.speed }}" />
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div>
+        <canvas id="roadCanvas" width="640" height="420" style="width:100%;height:auto;border-radius:8px;display:block;"></canvas>
+      </div>
+
+      <div>
+        <div class="panel-sub">
+          <h3 style="margin:0 0 8px;font-size:15px;">Direction Phase, Countdown &amp; Fairness (Max Wait)</h3>
+          <table>
+            <thead>
+              <tr>
+                <th>Dir</th>
+                <th>Signal</th>
+                <th>Countdown</th>
+                <th>Queue</th>
+                <th>Max Wait</th>
+              </tr>
+            </thead>
+            <tbody id="dirTableBody"></tbody>
+          </table>
+        </div>
+
+        <div class="panel-sub" style="margin-top:18px;margin-bottom:0;">
+          <h3 style="margin:0 0 8px;font-size:15px;">AI Decision Explanation</h3>
+          <p id="aiExplainText" style="margin:0;font-size:13px;line-height:1.45;">{{ state.ai_explanation }}</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+  (function () {
+    var rootEl = document.getElementById("liveRoot");
+    var state = {
+      view3d: true,
+      phase: rootEl ? rootEl.getAttribute("data-phase") : "EW",
+      timer: rootEl ? Number(rootEl.getAttribute("data-timer")) : 18,
+      queues: {
+        N: rootEl ? Number(rootEl.getAttribute("data-qn")) : 6,
+        S: rootEl ? Number(rootEl.getAttribute("data-qs")) : 6,
+        E: rootEl ? Number(rootEl.getAttribute("data-qe")) : 5,
+        W: rootEl ? Number(rootEl.getAttribute("data-qw")) : 5
+      },
+      maxWait: {
+        N: rootEl ? Number(rootEl.getAttribute("data-wn")) : 25,
+        S: rootEl ? Number(rootEl.getAttribute("data-ws")) : 24,
+        E: rootEl ? Number(rootEl.getAttribute("data-we")) : 27,
+        W: rootEl ? Number(rootEl.getAttribute("data-ww")) : 23
+      },
+      emerg: rootEl ? rootEl.getAttribute("data-emerg") === "1" : false
+    };
+
+    function shadeHex(hex, delta) {
+      var num = parseInt(hex.replace("#", ""), 16);
+      var r = Math.max(0, Math.min(255, ((num >> 16) & 255) + delta));
+      var g = Math.max(0, Math.min(255, ((num >> 8) & 255) + delta));
+      var b = Math.max(0, Math.min(255, (num & 255) + delta));
+      return "rgb(" + r + "," + g + "," + b + ")";
+    }
+
+    function renderTable() {
+      var tbody = document.getElementById("dirTableBody");
+      if (!tbody) return;
+      var dirs = ["N", "S", "E", "W"];
+      tbody.innerHTML = dirs.map(function (d) {
+        var green = ((d === "N" || d === "S") && state.phase === "NS") ||
+                      ((d === "E" || d === "W") && state.phase === "EW");
+        return "<tr>" +
+          "<td><strong>" + d + "</strong></td>" +
+          "<td class=\"" + (green ? "sig-green" : "sig-red") + "\">" + (green ? "GREEN" : "RED") + "</td>" +
+          "<td>" + (green ? (state.timer + "s") : "--") + "</td>" +
+          "<td>" + state.queues[d] + "</td>" +
+          "<td>" + state.maxWait[d] + "s</td>" +
+          "</tr>";
+      }).join("");
+    }
+
+    function drawVehicle2D(ctx, x, y, horiz, kind, color) {
+      ctx.save();
+      ctx.translate(x, y);
+      if (kind === "ambulance") {
+        var aw = horiz ? 32 : 18;
+        var ah = horiz ? 18 : 32;
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(-aw / 2, -ah / 2, aw, ah);
+        ctx.strokeStyle = "#ef4444";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(-aw / 2, -ah / 2, aw, ah);
+        ctx.fillStyle = "#ef4444";
+        ctx.fillRect(-2, -6, 4, 12);
+        ctx.fillRect(-6, -2, 12, 4);
+      } else if (kind === "auto") {
+        var rw = horiz ? 20 : 14;
+        var rh = horiz ? 14 : 20;
+        ctx.fillStyle = "#15803d";
+        ctx.fillRect(-rw / 2, -rh / 2, rw, rh);
+        ctx.fillStyle = "#facc15";
+        ctx.fillRect(-rw / 2 + 2, -rh / 2 + 2, rw - 4, rh - 4);
+      } else if (kind === "bus") {
+        var bw = horiz ? 34 : 20;
+        var bh = horiz ? 20 : 34;
+        ctx.fillStyle = color;
+        ctx.fillRect(-bw / 2, -bh / 2, bw, bh);
+        ctx.fillStyle = "#cbd5e1";
+        if (horiz) {
+          ctx.fillRect(-bw / 2 + 4, -bh / 2 + 3, bw - 8, bh - 6);
+        } else {
+          ctx.fillRect(-bw / 2 + 3, -bh / 2 + 4, bw - 6, bh - 8);
+        }
+      } else {
+        var cw = horiz ? 24 : 15;
+        var ch = horiz ? 15 : 24;
+        ctx.fillStyle = color;
+        ctx.fillRect(-cw / 2, -ch / 2, cw, ch);
+        ctx.fillStyle = "#0f172a";
+        if (horiz) {
+          ctx.fillRect(-4, -ch / 2 + 2, 8, ch - 4);
+        } else {
+          ctx.fillRect(-cw / 2 + 2, -4, cw - 4, 8);
+        }
+      }
+      ctx.restore();
+    }
+
+    function drawVehicle3D(ctx, x, y, horiz, kind, color) {
+      var elev = kind === "bus" ? 13 : (kind === "ambulance" ? 11 : 8);
+      var w = kind === "bus" ? (horiz ? 34 : 20) : (kind === "ambulance" ? (horiz ? 32 : 18) : (kind === "auto" ? (horiz ? 20 : 14) : (horiz ? 24 : 15)));
+      var d = kind === "bus" ? (horiz ? 20 : 34) : (kind === "ambulance" ? (horiz ? 18 : 32) : (kind === "auto" ? (horiz ? 14 : 20) : (horiz ? 15 : 24)));
+      var baseColor = kind === "ambulance" ? "#ffffff" : (kind === "auto" ? "#facc15" : color);
+
+      ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
+      ctx.fillRect(x - w / 2 + 3, y - d / 2 + 4, w, d);
+
+      ctx.fillStyle = kind === "auto" ? "#15803d" : shadeHex(baseColor, -38);
+      ctx.fillRect(x - w / 2, y - d / 2, w, d);
+
+      var topX = x - w / 2 - 2;
+      var topY = y - d / 2 - elev;
+      ctx.fillStyle = baseColor;
+      ctx.fillRect(topX, topY, w, d);
+      ctx.strokeStyle = kind === "ambulance" ? "#ef4444" : "rgba(255,255,255,0.25)";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(topX, topY, w, d);
+
+      ctx.fillStyle = "#0f172a";
+      if (horiz) {
+        ctx.fillRect(topX + w * 0.55, topY + 2, w * 0.25, Math.max(4, d - 4));
+      } else {
+        ctx.fillRect(topX + 2, topY + d * 0.55, Math.max(4, w - 4), d * 0.25);
+      }
+
+      if (kind === "ambulance") {
+        ctx.fillStyle = "#ef4444";
+        ctx.fillRect(topX + w / 2 - 2, topY + d / 2 - 5, 4, 10);
+        ctx.fillRect(topX + w / 2 - 5, topY + d / 2 - 2, 10, 4);
+      }
+    }
+
+    function drawSignal(ctx, x, y, isGreen, showTimer, tmrText) {
+      var poleH = state.view3d ? 18 : 0;
+      if (state.view3d) {
+        ctx.strokeStyle = "#94a3b8";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x, y - poleH);
+        ctx.stroke();
+      }
+      var sy = y - poleH;
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(x - 10, sy - 10, 20, 20);
+      ctx.fillStyle = isGreen ? "#22c55e" : "#ef4444";
+      ctx.beginPath();
+      ctx.arc(x, sy, 6, 0, Math.PI * 2);
+      ctx.fill();
+      if (showTimer) {
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "bold 12px Arial";
+        ctx.fillText(tmrText, x + 14, sy + 4);
+      }
+    }
+
+    function drawRoad() {
+      var canvas = document.getElementById("roadCanvas");
+      if (!canvas) return;
+      var ctx = canvas.getContext("2d");
+      var w = canvas.width;
+      var h = canvas.height;
+      var cx = w / 2;
+      var cy = h / 2;
+      var roadHalf = 74;
+      var i;
+
+      ctx.save();
+      ctx.fillStyle = "#232832";
+      ctx.fillRect(0, 0, w, h);
+
+      if (state.view3d) {
+        ctx.translate(cx, cy);
+        ctx.transform(1, -0.14, 0.22, 0.86, 0, 0);
+        ctx.translate(-cx, -cy);
+      }
+
+      ctx.fillStyle = "#2c3340";
+      ctx.fillRect(cx - roadHalf, cy - roadHalf, roadHalf * 2, roadHalf * 2);
+
+      ctx.save();
+      ctx.strokeStyle = "#facc15";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([10, 10]);
+      ctx.beginPath();
+      ctx.moveTo(cx, 0); ctx.lineTo(cx, cy - roadHalf);
+      ctx.moveTo(cx, cy + roadHalf); ctx.lineTo(cx, h);
+      ctx.moveTo(0, cy); ctx.lineTo(cx - roadHalf, cy);
+      ctx.moveTo(cx + roadHalf, cy); ctx.lineTo(w, cy);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.strokeStyle = "#e2e8f0";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(cx - roadHalf, cy - roadHalf); ctx.lineTo(cx, cy - roadHalf);
+      ctx.moveTo(cx, cy + roadHalf); ctx.lineTo(cx + roadHalf, cy + roadHalf);
+      ctx.moveTo(cx - roadHalf, cy); ctx.lineTo(cx - roadHalf, cy + roadHalf);
+      ctx.moveTo(cx + roadHalf, cy - roadHalf); ctx.lineTo(cx + roadHalf, cy);
+      ctx.stroke();
+
+      var kinds = ["car", "auto", "car", "bus", "auto", "car"];
+      var carColors = ["#38bdf8", "#f97316", "#a78bfa", "#34d399", "#f43f5e"];
+      var drawVeh = state.view3d ? drawVehicle3D : drawVehicle2D;
+
+      var nCount = Math.min(6, state.queues.N || 0);
+      for (i = 0; i < nCount; i++) {
+        var kN = (state.emerg && i === 0) ? "ambulance" : kinds[i % kinds.length];
+        drawVeh(ctx, cx - 34, cy - roadHalf - 22 - i * 28, false, kN, carColors[i % carColors.length]);
+      }
+      var wCount = Math.min(6, state.queues.W || 0);
+      for (i = 0; i < wCount; i++) {
+        drawVeh(ctx, cx - roadHalf - 24 - i * 30, cy + 34, true, kinds[(i + 2) % kinds.length], carColors[(i + 2) % carColors.length]);
+      }
+      var eCount = Math.min(6, state.queues.E || 0);
+      for (i = 0; i < eCount; i++) {
+        drawVeh(ctx, cx + roadHalf + 24 + i * 30, cy - 34, true, kinds[(i + 3) % kinds.length], carColors[(i + 3) % carColors.length]);
+      }
+      var sCount = Math.min(6, state.queues.S || 0);
+      for (i = 0; i < sCount; i++) {
+        drawVeh(ctx, cx + 34, cy + roadHalf + 22 + i * 28, false, kinds[(i + 1) % kinds.length], carColors[(i + 1) % carColors.length]);
+      }
+
+      var nsGreen = state.phase === "NS";
+      var ewGreen = state.phase === "EW";
+      var tmrText = state.timer + "s";
+      drawSignal(ctx, cx - roadHalf - 16, cy - roadHalf - 16, nsGreen, nsGreen, tmrText);
+      drawSignal(ctx, cx + roadHalf + 16, cy + roadHalf + 16, nsGreen, nsGreen, tmrText);
+      drawSignal(ctx, cx - roadHalf - 16, cy + roadHalf + 16, ewGreen, ewGreen, tmrText);
+      drawSignal(ctx, cx + roadHalf + 16, cy - roadHalf - 16, ewGreen, ewGreen, tmrText);
+
+      ctx.restore();
+    }
+
+    function poll() {
+      fetch("/api/state").then(function (res) {
+        if (!res.ok) return null;
+        return res.json();
+      }).then(function (d) {
+        if (!d) return;
+        state.phase = d.active_phase;
+        state.timer = d.phase_timer;
+        state.queues = d.queues;
+        state.maxWait = d.max_wait_dir;
+        state.emerg = Boolean(d.emergency && d.emergency.active);
+
+        document.getElementById("kpiVehicles").textContent = d.total_vehicles;
+        document.getElementById("kpiPerArm").textContent = "N:" + d.queues.N + " · S:" + d.queues.S + " · E:" + d.queues.E + " · W:" + d.queues.W;
+        document.getElementById("kpiAvgWait").textContent = d.avg_wait + "s";
+        document.getElementById("kpiWaitScore").textContent = "Wait Score: " + d.wait_score + " (" + d.improvement_pct + "% vs 485)";
+        document.getElementById("kpiQueue").textContent = d.total_queue;
+        document.getElementById("kpiPhaseTimer").textContent = "Active Phase: " + d.active_phase + " GREEN (" + d.phase_timer + "s)";
+        document.getElementById("kpiScenario").textContent = d.scenario;
+        document.getElementById("kpiEmerg").textContent = state.emerg ? "Ambulance Priority ACTIVE" : "Normal Dispatch";
+        document.getElementById("aiExplainText").textContent = d.ai_explanation;
+        document.getElementById("sideMode").textContent = d.mode;
+        document.getElementById("topMode").textContent = d.mode;
+        document.getElementById("sideStep").textContent = d.step;
+        document.getElementById("sideTimer").textContent = d.phase_timer + "s";
+        document.getElementById("navAlertBadge").textContent = d.alerts_count;
+        renderTable();
+        drawRoad();
+      }).catch(function () {});
+    }
+
+    function sendAction(action) {
+      fetch("/api/control", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: action })
+      }).then(poll).catch(function () {});
+    }
+
+    var tipBtn = document.getElementById("waitTipBtn");
+    if (tipBtn) {
+      tipBtn.addEventListener("click", function () {
+        tipBtn.parentElement.classList.toggle("open");
+      });
+    }
+    var viewBtn = document.getElementById("btnViewMode");
+    if (viewBtn) {
+      viewBtn.addEventListener("click", function () {
+        state.view3d = !state.view3d;
+        viewBtn.textContent = state.view3d ? "View: 3D" : "View: 2D";
+        drawRoad();
+      });
+    }
+    document.getElementById("btnStart").addEventListener("click", function () { sendAction("start"); });
+    document.getElementById("btnPause").addEventListener("click", function () { sendAction("pause"); });
+    document.getElementById("btnReset").addEventListener("click", function () { sendAction("reset"); });
+    document.getElementById("speedSlider").addEventListener("input", function (ev) {
+      var v = parseFloat(ev.target.value).toFixed(1);
+      document.getElementById("speedVal").textContent = v + "x";
+      fetch("/api/control", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "set_speed", speed: parseFloat(v) })
+      }).catch(function () {});
+    });
+
+    renderTable();
+    drawRoad();
+    poll();
+    setInterval(poll, 1500);
+  })();
+</script>
+{% endblock %}

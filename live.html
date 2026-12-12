@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live Simulator — Smart Traffic Signal Optimizer</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+    }
+    nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 28px;
+      background: #1e293b;
+      border-bottom: 1px solid #334155;
+    }
+    .brand {
+      font-weight: 700;
+      font-size: 16px;
+      color: #38bdf8;
+    }
+    .nav-links a {
+      color: #cbd5e1;
+      text-decoration: none;
+      margin-left: 20px;
+      font-size: 14px;
+      font-weight: 500;
+    }
+    .nav-links a.active, .nav-links a:hover {
+      color: #38bdf8;
+    }
+    .container {
+      max-width: 1120px;
+      margin: 28px auto;
+      padding: 0 20px;
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 24px;
+    }
+    .subtitle {
+      color: #94a3b8;
+      margin: 0 0 24px;
+      font-size: 14px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 20px;
+    }
+    .panel {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 20px;
+    }
+    .panel h2 {
+      margin: 0 0 12px;
+      font-size: 17px;
+      color: #f8fafc;
+    }
+    .btn {
+      display: inline-block;
+      padding: 10px 18px;
+      border-radius: 8px;
+      border: none;
+      background: #38bdf8;
+      color: #0f172a;
+      font-weight: 700;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .btn:hover {
+      background: #7dd3fc;
+    }
+    .status-box {
+      margin-top: 14px;
+      padding: 12px;
+      border-radius: 8px;
+      background: #0f172a;
+      border: 1px solid #334155;
+      font-size: 13px;
+      color: #cbd5e1;
+      min-height: 20px;
+    }
+    ul {
+      margin: 10px 0 0;
+      padding-left: 18px;
+      color: #cbd5e1;
+      font-size: 14px;
+      line-height: 1.65;
+    }
+    code {
+      background: #0f172a;
+      padding: 2px 6px;
+      border-radius: 4px;
+      color: #38bdf8;
+    }
+    @media (max-width: 820px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
+      nav {
+        flex-direction: column;
+        gap: 10px;
+      }
+      .nav-links a {
+        margin: 0 10px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <nav>
+    <div class="brand">Smart Traffic Intersection Signal Optimizer</div>
+    <div class="nav-links">
+      <a href="/home">Home</a>
+      <a href="/live" class="active">Live Simulator</a>
+      <a href="/10-day-improvement">10-Day Improvement</a>
+      <a href="/qtable">Q-Table &amp; AI</a>
+    </div>
+  </nav>
+
+  <div class="container">
+    <h1>Live Pygame Simulation Launcher</h1>
+    <p class="subtitle">
+      Launch your existing 4-way intersection backend (<code>ui_display.py</code>) powered by <code>q_table.npy</code> and <code>signal_optimizer.py</code>.
+    </p>
+
+    <div class="grid">
+      <div class="panel">
+        <h2>Desktop Simulation Window</h2>
+        <p class="subtitle" style="margin-bottom: 16px;">
+          Because Pygame opens a native desktop window, clicking below starts <code>ui_display.py</code> in the background so your Flask dashboard stays responsive.
+        </p>
+        <button id="launchBtn" class="btn" type="button">Launch ui_display.py</button>
+        <div id="launchStatus" class="status-box">
+          Ready to launch <code>ui_display.py</code> from the project root.
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>Simulation Modules &amp; Controls</h2>
+        <ul>
+          <li><strong>Environment UI:</strong> <code>ui_display.py</code> (4-way lanes, vehicles, signals, queues)</li>
+          <li><strong>RL Policy Engine:</strong> <code>signal_optimizer.py</code> + <code>q_table.npy</code></li>
+          <li><strong>Prototype &amp; Eval:</strong> <code>main_prototype.py</code> &amp; <code>evaluation.py</code></li>
+          <li><strong>Benchmark Reference:</strong> Baseline wait <code>485</code> vs. AI wait <code>99</code></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const btn = document.getElementById("launchBtn");
+    const statusBox = document.getElementById("launchStatus");
+
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      statusBox.textContent = "Launching ui_display.py...";
+      try {
+        const res = await fetch("/launch-sim", { method: "POST" });
+        const data = await res.json();
+        statusBox.textContent = data.message || "Simulation triggered.";
+      } catch (err) {
+        statusBox.textContent = "Could not reach /launch-sim. Add the route in web_app/app.py first.";
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

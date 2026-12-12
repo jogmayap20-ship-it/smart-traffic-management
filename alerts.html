@@ -1,0 +1,58 @@
+{% extends "layout.html" %}
+{% block title %}Alerts &amp; History — JunctionIQ{% endblock %}
+{% block header_title %}Alerts &amp; Event History{% endblock %}
+
+{% block content %}
+<div class="panel">
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+    <h3 style="margin:0;font-size:15px;">Active Alerts (Newest First)</h3>
+    <a href="{{ url_for('export_csv') }}" class="btn">Export CSV</a>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>Time</th>
+        <th>Level</th>
+        <th>Source</th>
+        <th>Message</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for a in state.alerts %}
+      <tr>
+        <td>{{ a.time }}</td>
+        <td><strong>{{ a.level | upper }}</strong></td>
+        <td>AI Engine</td>
+        <td>{{ a.message }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="panel">
+  <h3 style="margin:0 0 10px;font-size:15px;">Simulation Event History (Newest First)</h3>
+  <table>
+    <thead>
+      <tr>
+        <th>Date</th>
+        <th>Time</th>
+        <th>Category</th>
+        <th>Source</th>
+        <th>Detail</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for h in state.history %}
+      <tr>
+        <td>{{ h.date }}</td>
+        <td>{{ h.time }}</td>
+        <td>{{ h.category }}</td>
+        <td>AI Engine</td>
+        <td>{{ h.detail }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

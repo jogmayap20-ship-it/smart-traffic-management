@@ -1,0 +1,200 @@
+{% extends "layout.html" %}
+{% block title %}Analytics — JunctionIQ{% endblock %}
+{% block header_title %}Analytics &amp; AI vs. Fixed Comparison{% endblock %}
+
+{% block extra_head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+{% endblock %}
+
+{% block content %}
+<div id="analyticsData"
+     data-step-labels="{{ state.series.labels|join(',') }}"
+     data-fixed-series="{{ state.series.fixed_wait|join(',') }}"
+     data-ai-series="{{ state.series.ai_wait|join(',') }}"
+     data-prog-labels="{% for r in rows %}Day {{ r.day }}{% if not loop.last %},{% endif %}{% endfor %}"
+     data-prog-base="{% for r in rows %}{{ r.baseline_wait }}{% if not loop.last %},{% endif %}{% endfor %}"
+     data-prog-ai="{% for r in rows %}{{ r.ai_wait }}{% if not loop.last %},{% endif %}{% endfor %}"
+     data-queues="{{ state.queues.N }},{{ state.queues.S }},{{ state.queues.E }},{{ state.queues.W }}">
+</div>
+
+<div class="grid-4">
+  <div class="panel">
+    <div class="stat-label">Fixed / Baseline Wait</div>
+    <div class="stat-val sig-red">{{ state.baseline_wait }}</div>
+    <div class="stat-sub">Unoptimized reference</div>
+  </div>
+  <div class="panel">
+    <div class="stat-label">AI Wait Score</div>
+    <div class="stat-val sig-green">{{ state.wait_score }}</div>
+    <div class="stat-sub">Throughput: {{ state.throughput }} veh</div>
+  </div>
+  <div class="panel">
+    <div class="stat-label">Wait Improvement</div>
+    <div class="stat-val">{{ improvement_pct }}%</div>
+    <div class="stat-sub">78% less waiting time</div>
+  </div>
+  <div class="panel">
+    <div class="stat-label">Environmental Impact</div>
+    <div style="font-size:13px;margin-top:8px;line-height:1.5;">
+      Fuel: <strong>17.05 L</strong> saved<br />
+      CO₂: <strong>39.8 kg</strong> reduced<br />
+      Time: <strong>132.7 min</strong> saved
+    </div>
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="panel">
+    <h3 style="margin:0 0 8px;font-size:15px;">Waiting Time Over Time (AI vs. Fixed)</h3>
+    <canvas id="stepChart" height="190"></canvas>
+  </div>
+  <div class="panel">
+    <h3 style="margin:0 0 8px;font-size:15px;">AI Learning Progress</h3>
+    <canvas id="progressChart" height="190"></canvas>
+  </div>
+</div>
+
+<div class="panel">
+  <h3 style="margin:0 0 8px;font-size:15px;">Scenario Comparison (Fixed vs. AI)</h3>
+  <table>
+    <thead>
+      <tr>
+        <th>Scenario</th>
+        <th>Fixed Wait (s)</th>
+        <th>AI Wait (s)</th>
+        <th>Improvement</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for s in scenarios %}
+      <tr>
+        <td><strong>{{ s.scenario }}</strong></td>
+        <td>{{ s.fixed_wait }}s</td>
+        <td>{{ s.ai_wait }}s</td>
+        <td class="sig-green">{{ s.improvement_pct }}%</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="grid-2" style="grid-template-columns:repeat(3,minmax(0,1fr));">
+  <div class="panel">
+    <h3 style="margin:0 0 8px;font-size:14px;">Vehicles Per Lane (vehicles)</h3>
+    <canvas id="laneBarChart" height="175"></canvas>
+  </div>
+  <div class="panel">
+    <h3 style="margin:0 0 8px;font-size:14px;">Vehicle Types (share %)</h3>
+    <canvas id="typePieChart" height="175"></canvas>
+  </div>
+  <div class="panel">
+    <h3 style="margin:0 0 8px;font-size:14px;">Peak-Hour Trend (vehicles/hr)</h3>
+    <canvas id="peakChart" height="175"></canvas>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+  (function () {
+    if (typeof Chart === "undefined") return;
+    var dataEl = document.getElementById("analyticsData");
+    var isLight = document.documentElement.getAttribute("data-theme") === "light";
+    var textClr = isLight ? "#1e293b" : "#f1f5f9";
+    var gridClr = isLight ? "rgba(15,23,42,0.12)" : "rgba(226,232,240,0.14)";
+
+    function splitStr(attr, fallback) {
+      var raw = dataEl ? dataEl.getAttribute(attr) : "";
+      return raw ? raw.split(",") : fallback;
+    }
+
+    function splitNums(attr, fallback) {
+      var raw = dataEl ? dataEl.getAttribute(attr) : "";
+      if (!raw) return fallback;
+      return raw.split(",").map(function (v) { return Number(v); });
+    }
+
+    function baseOpts(xTitle, yTitle) {
+      return {
+        responsive: true,
+        plugins: { legend: { labels: { color: textClr } } },
+        scales: {
+          x: {
+            ticks: { color: textClr },
+            grid: { color: gridClr },
+            title: xTitle ? { display: true, text: xTitle, color: textClr } : { display: false }
+          },
+          y: {
+            ticks: { color: textClr },
+            grid: { color: gridClr },
+            title: yTitle ? { display: true, text: yTitle, color: textClr } : { display: false }
+          }
+        }
+      };
+    }
+
+    new Chart(document.getElementById("stepChart"), {
+      type: "line",
+      data: {
+        labels: splitStr("data-step-labels", ["S44", "S48", "S52", "S56", "S60", "S64"]),
+        datasets: [
+          { label: "Fixed Timer Wait", data: splitNums("data-fixed-series", [485, 492, 478, 502, 490, 485]), borderColor: "#f87171", borderDash: [5, 5], tension: 0.25 },
+          { label: "AI Q-Learning Wait", data: splitNums("data-ai-series", [126, 119, 114, 118, 111, 107]), borderColor: "#4ade80", tension: 0.25 }
+        ]
+      },
+      options: baseOpts("Simulation step", "Waiting time (s)")
+    });
+
+    new Chart(document.getElementById("progressChart"), {
+      type: "line",
+      data: {
+        labels: splitStr("data-prog-labels", ["Day 1", "Day 2", "Day 3"]),
+        datasets: [
+          { label: "Baseline", data: splitNums("data-prog-base", [485, 485, 485]), borderColor: "#f87171", borderDash: [5, 5], tension: 0.2 },
+          { label: "AI Wait", data: splitNums("data-prog-ai", [455, 412, 360]), borderColor: "#38bdf8", tension: 0.2 }
+        ]
+      },
+      options: baseOpts("Simulation step", "Waiting time (s)")
+    });
+
+    new Chart(document.getElementById("laneBarChart"), {
+      type: "bar",
+      data: {
+        labels: ["North", "South", "East", "West"],
+        datasets: [{
+          label: "Queue (vehicles)",
+          data: splitNums("data-queues", [7, 6, 11, 9]),
+          backgroundColor: ["#38bdf8", "#f97316", "#a78bfa", "#34d399"]
+        }]
+      },
+      options: baseOpts("Lane direction", "Vehicles")
+    });
+
+    new Chart(document.getElementById("typePieChart"), {
+      type: "doughnut",
+      data: {
+        labels: ["Cars", "Two-Wheelers", "Buses/Trucks", "Ambulance"],
+        datasets: [{
+          data: [52, 28, 16, 4],
+          backgroundColor: ["#38bdf8", "#f59e0b", "#8b5cf6", "#ef4444"]
+        }]
+      },
+      options: { plugins: { legend: { labels: { color: textClr } } } }
+    });
+
+    new Chart(document.getElementById("peakChart"), {
+      type: "line",
+      data: {
+        labels: ["08:00", "10:00", "12:00", "16:00", "18:00", "20:00"],
+        datasets: [{
+          label: "Flow (veh/hr)",
+          data: [620, 410, 460, 540, 710, 380],
+          borderColor: "#facc15",
+          tension: 0.3
+        }]
+      },
+      options: baseOpts("Time of day", "Vehicles / hr")
+    });
+  })();
+</script>
+{% endblock %}

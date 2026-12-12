@@ -1,0 +1,141 @@
+{% extends "layout.html" %}
+{% block title %}Emergency Priority — JunctionIQ{% endblock %}
+{% block header_title %}Emergency Vehicle Priority Dispatch{% endblock %}
+
+{% block extra_head %}
+<style>
+  .emerg-banner-active {
+    border-width: 2px;
+    border-color: var(--red);
+  }
+  .emerg-banner-normal {
+    border-width: 2px;
+    border-color: var(--green);
+  }
+  .emerg-status-active {
+    color: var(--red);
+  }
+  .emerg-status-normal {
+    color: var(--green);
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="panel {% if state.emergency.active %}emerg-banner-active{% else %}emerg-banner-normal{% endif %}" id="emergStatusBanner">
+  <div class="stat-label">Corridor Preemption Status</div>
+  <div class="stat-val {% if state.emergency.active %}emerg-status-active{% else %}emerg-status-normal{% endif %}" id="emergBigStatus">
+    {% if state.emergency.active %}Priority Active — Green Wave Engaged{% else %}Normal — Standard Signal Operation{% endif %}
+  </div>
+  <div class="stat-sub" id="emergSubMsg">{{ state.last_action_msg }}</div>
+</div>
+
+<div class="grid-2">
+  <div class="panel">
+    <h3 style="margin:0 0 10px;font-size:15px;">Dispatch Emergency Corridor</h3>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;">
+      <div>
+        <label class="stat-sub">Vehicle Type</label>
+        <select id="emergType" class="btn" style="width:100%;margin-top:4px;">
+          <option value="Ambulance">Ambulance</option>
+          <option value="Fire Truck">Fire Truck</option>
+          <option value="Police Escort">Police Escort</option>
+        </select>
+      </div>
+      <div>
+        <label class="stat-sub">Corridor Route</label>
+        <select id="emergCorridor" class="btn" style="width:100%;margin-top:4px;">
+          <option value="North → South">North → South</option>
+          <option value="East → West">East → West</option>
+        </select>
+      </div>
+    </div>
+    <button class="btn btn-danger" type="button" id="triggerEmerg">Trigger Emergency Priority</button>
+  </div>
+
+  <div class="panel">
+    <h3 style="margin:0 0 10px;font-size:15px;">Active Corridor &amp; Time Saved</h3>
+    <div class="panel-sub" style="margin-bottom:0;line-height:1.8;">
+      <div><strong>Vehicle &amp; Route:</strong> <span id="emRoute">{{ state.emergency.corridor }} ({{ state.emergency.vehicle_type }})</span></div>
+      <div><strong>Signals Cleared:</strong> <span id="emSignals">{{ state.emergency.signals_cleared|join(", ") }}</span></div>
+      <div><strong>Time Saved (Priority vs Without):</strong> <span id="emSaved" class="sig-green">{{ state.emergency.time_saved_sec }}s saved</span> ({{ state.emergency.with_priority_sec }}s with priority vs {{ state.emergency.without_priority_sec }}s without)</div>
+    </div>
+  </div>
+</div>
+
+<div class="panel">
+  <h3 style="margin:0 0 10px;font-size:15px;">Emergency Dispatch Log</h3>
+  <table>
+    <thead>
+      <tr>
+        <th>Time</th>
+        <th>Vehicle</th>
+        <th>Route</th>
+        <th>Time Saved</th>
+      </tr>
+    </thead>
+    <tbody id="emergLogBody">
+      {% for item in state.emergency_log %}
+      <tr>
+        <td>{{ item.time }}</td>
+        <td><strong>{{ item.vehicle }}</strong></td>
+        <td>{{ item.route }}</td>
+        <td class="sig-green">{{ item.time_saved }}</td>
+      </tr>
+      {% else %}
+      <tr>
+        <td>09:00:00</td>
+        <td><strong>{{ state.emergency.vehicle_type }}</strong></td>
+        <td>{{ state.emergency.corridor }}</td>
+        <td class="sig-green">{{ state.emergency.time_saved_sec }}s</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+  (function () {
+    var btn = document.getElementById("triggerEmerg");
+    if (!btn) return;
+    btn.addEventListener("click", function () {
+      var vtype = document.getElementById("emergType").value;
+      var corridor = document.getElementById("emergCorridor").value;
+      fetch("/api/emergency", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ vehicle_type: vtype, corridor: corridor })
+      }).then(function (res) {
+        return res.json();
+      }).then(function (out) {
+        if (!out) return;
+        var big = document.getElementById("emergBigStatus");
+        var banner = document.getElementById("emergStatusBanner");
+        if (big) {
+          big.textContent = "Priority Active — Green Wave Engaged";
+          big.className = "stat-val emerg-status-active";
+        }
+        if (banner) {
+          banner.className = "panel emerg-banner-active";
+        }
+        document.getElementById("emergSubMsg").textContent = out.message || "Emergency green wave triggered.";
+        if (out.emergency) {
+          document.getElementById("emRoute").textContent = out.emergency.corridor + " (" + out.emergency.vehicle_type + ")";
+          document.getElementById("emSignals").textContent = out.emergency.signals_cleared.join(", ");
+          document.getElementById("emSaved").textContent = out.emergency.time_saved_sec + "s saved";
+          var tbody = document.getElementById("emergLogBody");
+          if (tbody) {
+            var nowStr = new Date().toTimeString().slice(0, 8);
+            var row = "<tr><td>" + nowStr + "</td><td><strong>" + out.emergency.vehicle_type +
+              "</strong></td><td>" + out.emergency.corridor + "</td><td class=\"sig-green\">" +
+              out.emergency.time_saved_sec + "s</td></tr>";
+            tbody.innerHTML = row + tbody.innerHTML;
+          }
+        }
+      }).catch(function () {});
+    });
+  })();
+</script>
+{% endblock %}

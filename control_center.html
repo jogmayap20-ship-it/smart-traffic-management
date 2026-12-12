@@ -1,0 +1,187 @@
+{% extends "layout.html" %}
+{% block title %}Control Center — JunctionIQ{% endblock %}
+{% block header_title %}Simulation Control Center{% endblock %}
+
+{% block content %}
+<div id="ctrlRoot"
+     data-phase="{{ state.active_phase }}"
+     data-timer="{{ state.phase_timer }}"
+     data-qn="{{ state.queues.N }}"
+     data-qs="{{ state.queues.S }}"
+     data-qe="{{ state.queues.E }}"
+     data-qw="{{ state.queues.W }}"
+     data-emerg="{% if state.emergency.active %}1{% else %}0{% endif %}">
+
+  <div class="panel-sub" id="actionBanner">
+    <strong>Status:</strong> <span id="actionMsg">{{ state.last_action_msg }}</span>
+  </div>
+
+  <div class="grid-2">
+    <div class="panel">
+      <h3 style="margin:0 0 10px;font-size:15px;">Control Mode &amp; Manual Override</h3>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+        <button class="btn btn-primary" type="button" id="modeAI">AI Mode</button>
+        <button class="btn" type="button" id="modeFixed">Fixed Timer</button>
+        <button class="btn" type="button" id="modeManual">Manual Override</button>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn" type="button" id="forceNS">Force NS Green</button>
+        <button class="btn" type="button" id="forceEW">Force EW Green</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3 style="margin:0 0 8px;font-size:15px;">Scenario Presets (Current Density)</h3>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
+        {% for name, cfg in presets.items() %}
+        <button class="btn preset-btn" type="button" data-preset="{{ name }}">
+          <span>{{ name }}</span>
+          <span class="stat-sub">N:{{ cfg.density.N }} S:{{ cfg.density.S }} E:{{ cfg.density.E }} W:{{ cfg.density.W }}</span>
+        </button>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h3 style="margin:0 0 10px;font-size:15px;">Approach Density Sliders &amp; Live Mini-Intersection Preview</h3>
+    <div class="grid-2">
+      <div>
+        {% for arm in ["N", "S", "E", "W"] %}
+        <div style="margin-bottom:10px;">
+          <label class="stat-sub">{{ arm }} Density: <strong id="densVal{{ arm }}">{{ state.density[arm] }}</strong></label>
+          <input type="range" min="0" max="25" value="{{ state.density[arm] }}" class="dens-slider" data-arm="{{ arm }}" style="width:100%;" />
+        </div>
+        {% endfor %}
+      </div>
+      <div>
+        <canvas id="miniCanvas" width="460" height="260" style="width:100%;height:auto;border-radius:8px;display:block;"></canvas>
+        <div class="stat-sub" id="miniSummary">Phase: {{ state.active_phase }} GREEN ({{ state.phase_timer }}s) · Mode: {{ state.mode }}</div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+  (function () {
+    var ctrlEl = document.getElementById("ctrlRoot");
+    var miniState = {
+      phase: ctrlEl ? ctrlEl.getAttribute("data-phase") : "EW",
+      timer: ctrlEl ? Number(ctrlEl.getAttribute("data-timer")) : 18,
+      queues: {
+        N: ctrlEl ? Number(ctrlEl.getAttribute("data-qn")) : 6,
+        S: ctrlEl ? Number(ctrlEl.getAttribute("data-qs")) : 6,
+        E: ctrlEl ? Number(ctrlEl.getAttribute("data-qe")) : 5,
+        W: ctrlEl ? Number(ctrlEl.getAttribute("data-qw")) : 5
+      },
+      emerg: ctrlEl ? ctrlEl.getAttribute("data-emerg") === "1" : false
+    };
+
+    function setBanner(msg) {
+      var el = document.getElementById("actionMsg");
+      if (el) el.textContent = msg || "Updated.";
+    }
+
+    function drawMini() {
+      var c = document.getElementById("miniCanvas");
+      if (!c) return;
+      var ctx = c.getContext("2d");
+      var w = c.width;
+      var h = c.height;
+      var cx = w / 2;
+      var cy = h / 2;
+      var i;
+
+      ctx.fillStyle = "#1e3a2f";
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = "#272c35";
+      ctx.fillRect(cx - 42, 0, 84, h);
+      ctx.fillRect(0, cy - 42, w, 84);
+
+      var nsG = miniState.phase === "NS";
+      var ewG = miniState.phase === "EW";
+      ctx.fillStyle = nsG ? "#22c55e" : "#ef4444";
+      ctx.beginPath(); ctx.arc(cx - 56, cy - 56, 7, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = ewG ? "#22c55e" : "#ef4444";
+      ctx.beginPath(); ctx.arc(cx + 56, cy - 56, 7, 0, Math.PI * 2); ctx.fill();
+
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "bold 13px Arial";
+      ctx.fillText(miniState.phase + " " + miniState.timer + "s", 12, 22);
+
+      ctx.fillStyle = miniState.emerg ? "#ffffff" : "#38bdf8";
+      for (i = 0; i < Math.min(5, miniState.queues.N || 0); i++) ctx.fillRect(cx - 22, cy - 54 - i * 14, 12, 9);
+      ctx.fillStyle = "#f97316";
+      for (i = 0; i < Math.min(5, miniState.queues.S || 0); i++) ctx.fillRect(cx + 10, cy + 46 + i * 14, 12, 9);
+      ctx.fillStyle = "#a78bfa";
+      for (i = 0; i < Math.min(5, miniState.queues.W || 0); i++) ctx.fillRect(cx - 54 - i * 14, cy + 10, 9, 12);
+      ctx.fillStyle = "#34d399";
+      for (i = 0; i < Math.min(5, miniState.queues.E || 0); i++) ctx.fillRect(cx + 46 + i * 14, cy - 22, 9, 12);
+    }
+
+    function refreshMini() {
+      fetch("/api/state").then(function (res) {
+        if (!res.ok) return null;
+        return res.json();
+      }).then(function (d) {
+        if (!d) return;
+        miniState.phase = d.active_phase;
+        miniState.timer = d.phase_timer;
+        miniState.queues = d.queues;
+        miniState.emerg = Boolean(d.emergency && d.emergency.active);
+        document.getElementById("miniSummary").textContent =
+          "Phase: " + d.active_phase + " GREEN (" + d.phase_timer + "s) · Mode: " + d.mode + " · Scenario: " + d.scenario;
+        document.getElementById("sideMode").textContent = d.mode;
+        document.getElementById("topMode").textContent = d.mode;
+        document.getElementById("sideStep").textContent = d.step;
+        document.getElementById("sideTimer").textContent = d.phase_timer + "s";
+        drawMini();
+      }).catch(function () {});
+    }
+
+    function postControl(payload) {
+      fetch("/api/control", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      }).then(function (res) {
+        return res.json();
+      }).then(function (out) {
+        setBanner(out && out.message);
+        refreshMini();
+      }).catch(function () {
+        setBanner("Could not update control state.");
+      });
+    }
+
+    document.getElementById("modeAI").addEventListener("click", function () { postControl({ action: "set_mode", mode: "AI Mode" }); });
+    document.getElementById("modeFixed").addEventListener("click", function () { postControl({ action: "set_mode", mode: "Fixed Timer" }); });
+    document.getElementById("modeManual").addEventListener("click", function () { postControl({ action: "set_mode", mode: "Manual Override" }); });
+    document.getElementById("forceNS").addEventListener("click", function () { postControl({ action: "manual_phase", phase: "NS" }); });
+    document.getElementById("forceEW").addEventListener("click", function () { postControl({ action: "manual_phase", phase: "EW" }); });
+
+    document.querySelectorAll(".preset-btn").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        postControl({ action: "set_scenario", scenario: btn.getAttribute("data-preset") });
+      });
+    });
+
+    document.querySelectorAll(".dens-slider").forEach(function (sl) {
+      sl.addEventListener("input", function () {
+        var arm = sl.getAttribute("data-arm");
+        var val = parseInt(sl.value, 10);
+        document.getElementById("densVal" + arm).textContent = val;
+        var payload = { action: "set_density" };
+        payload[arm] = val;
+        postControl(payload);
+      });
+    });
+
+    drawMini();
+    refreshMini();
+    setInterval(refreshMini, 1500);
+  })();
+</script>
+{% endblock %}

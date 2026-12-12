@@ -1,0 +1,88 @@
+{% extends "layout.html" %}
+{% block title %}Reports — JunctionIQ{% endblock %}
+{% block header_title %}Traffic Performance Reports &amp; Export{% endblock %}
+
+{% block content %}
+<div class="grid-4">
+  <div class="panel">
+    <div class="stat-label">Total Vehicles</div>
+    <div class="stat-val">{{ rep_total_vehicles }}</div>
+    <div class="stat-sub">Selected date window</div>
+  </div>
+  <div class="panel">
+    <div class="stat-label">Average AI Wait</div>
+    <div class="stat-val sig-green">{{ rep_avg_wait }}</div>
+    <div class="stat-sub">Cumulative wait score</div>
+  </div>
+  <div class="panel">
+    <div class="stat-label">Improvement %</div>
+    <div class="stat-val">{{ rep_improvement_pct }}%</div>
+    <div class="stat-sub">vs. fixed-timer baseline</div>
+  </div>
+  <div class="panel">
+    <div class="stat-label">CO₂ Saved</div>
+    <div class="stat-val sig-green">{{ rep_co2_saved }} kg</div>
+    <div class="stat-sub">Reduced idle emissions</div>
+  </div>
+</div>
+
+<div class="panel-sub" style="border-color:var(--accent);">
+  <strong>Executive Summary:</strong>
+  Between <strong>{{ start_date }}</strong> and <strong>{{ end_date }}</strong>, JunctionIQ processed
+  <strong>{{ rep_total_vehicles }} vehicles</strong> with an average AI wait index of <strong>{{ rep_avg_wait }}</strong>—cutting
+  congestion delay by <strong>{{ rep_improvement_pct }}%</strong> and saving approximately <strong>{{ rep_co2_saved }} kg</strong> of CO₂ emissions.
+</div>
+
+<div class="panel">
+  <h3 style="margin:0 0 10px;font-size:15px;">Date-Range Report Preview &amp; Export</h3>
+  <form method="get" action="{{ url_for('reports') }}" style="display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:14px;">
+    <div>
+      <label class="stat-sub" style="display:block;">Start Date</label>
+      <input type="date" name="start_date" value="{{ start_date }}" class="btn" />
+    </div>
+    <div>
+      <label class="stat-sub" style="display:block;">End Date</label>
+      <input type="date" name="end_date" value="{{ end_date }}" class="btn" />
+    </div>
+    <button type="submit" class="btn btn-primary">Preview Summary</button>
+    <a href="{{ url_for('export_csv', start_date=start_date, end_date=end_date) }}" class="btn">Download CSV</a>
+    <button type="button" class="btn" id="printPdfBtn">Download PDF</button>
+  </form>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Day</th>
+        <th>Date</th>
+        <th>Baseline Wait</th>
+        <th>AI Wait</th>
+        <th>Avg Queue</th>
+        <th>Throughput</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in filtered_rows %}
+      <tr>
+        <td>Day {{ r.day }}</td>
+        <td>{{ r.date }}</td>
+        <td>{{ r.baseline_wait }}</td>
+        <td><strong>{{ r.ai_wait }}</strong></td>
+        <td>{{ r.avg_queue }}</td>
+        <td>{{ r.throughput }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+  (function () {
+    var pdfBtn = document.getElementById("printPdfBtn");
+    if (pdfBtn) {
+      pdfBtn.addEventListener("click", function () { window.print(); });
+    }
+  })();
+</script>
+{% endblock %}

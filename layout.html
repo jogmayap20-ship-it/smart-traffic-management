@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="{{ state.settings.theme if state and state.settings else 'dark' }}">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}JunctionIQ — Smart Traffic Signal AI{% endblock %}</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --sidebar: #0f172a;
+      --panel: #131c31;
+      --panel-2: #18233d;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --border: #24324d;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+    }
+    html[data-theme="light"] {
+      --bg: #f1f5f9;
+      --sidebar: #ffffff;
+      --panel: #ffffff;
+      --panel-2: #f8fafc;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #cbd5e1;
+      --accent: #0284c7;
+      --green: #16a34a;
+      --amber: #d97706;
+      --red: #dc2626;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, Segoe UI, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      min-height: 100vh;
+    }
+    .sidebar {
+      width: 235px;
+      background: var(--sidebar);
+      border-right: 1px solid var(--border);
+      padding: 18px 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+    .brand { font-size: 18px; font-weight: 700; color: var(--accent); margin-bottom: 2px; }
+    .brand-sub { font-size: 12px; color: var(--muted); margin-bottom: 18px; }
+    .nav-sec { font-size: 11px; font-weight: 700; color: var(--muted); letter-spacing: 0.06em; margin: 14px 8px 6px; }
+    .nav-link {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      border-radius: 8px;
+      color: var(--text);
+      text-decoration: none;
+      font-size: 14px;
+      margin-bottom: 3px;
+    }
+    .nav-link:hover, .nav-link.active {
+      background: var(--panel-2);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .badge-red {
+      background: var(--red);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+    .side-foot {
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .main-wrap { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    .topbar {
+      height: 58px;
+      background: var(--sidebar);
+      border-bottom: 1px solid var(--border);
+      padding: 0 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .topbar-title { font-size: 17px; font-weight: 700; }
+    .topbar-right { display: flex; align-items: center; gap: 12px; font-size: 13px; }
+    .btn {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 7px 13px;
+      border-radius: 7px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn:hover { border-color: var(--accent); }
+    .btn-primary { background: var(--accent); color: #061021; border-color: var(--accent); }
+    .btn-danger { background: var(--red); color: #fff; border-color: var(--red); }
+    .content { padding: 20px 22px; flex: 1; }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .stat-label { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .stat-val { font-size: 28px; font-weight: 700; margin-top: 6px; }
+    .stat-sub { font-size: 12px; color: var(--muted); margin-top: 5px; }
+    .tooltip-wrap { position: relative; display: inline-flex; align-items: center; margin-left: 5px; }
+    .q-btn {
+      width: 17px; height: 17px; border-radius: 50%; border: 1px solid var(--muted);
+      background: transparent; color: var(--text); font-size: 11px; font-weight: 700;
+      cursor: pointer; padding: 0; line-height: 1;
+    }
+    .q-tip {
+      display: none;
+      position: absolute;
+      left: 22px;
+      top: -6px;
+      width: 250px;
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--accent);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 12px;
+      font-weight: 400;
+      text-transform: none;
+      letter-spacing: normal;
+      z-index: 40;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.35);
+    }
+    .tooltip-wrap:hover .q-tip, .tooltip-wrap.open .q-tip { display: block; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { color: var(--muted); font-size: 12px; }
+    @media (max-width: 960px) {
+      body { flex-direction: column; }
+      .sidebar { width: 100%; border-right: none; border-bottom: 1px solid var(--border); }
+      .grid-4, .grid-2 { grid-template-columns: 1fr; }
+    }
+  </style>
+  {% block extra_head %}{% endblock %}
+</head>
+<body>
+  <aside class="sidebar">
+    <div>
+      <div class="brand">JunctionIQ</div>
+      <div class="brand-sub">4-Way RL Intersection Suite</div>
+
+      <div class="nav-sec">MONITOR</div>
+      <a class="nav-link {{ 'active' if active_page == 'live_monitor' else '' }}" href="{{ url_for('live_monitor') }}">Live Monitor</a>
+      <a class="nav-link {{ 'active' if active_page == 'map' else '' }}" href="{{ url_for('intersection_map') }}">Intersection Map</a>
+
+      <div class="nav-sec">CONTROL</div>
+      <a class="nav-link {{ 'active' if active_page == 'control' else '' }}" href="{{ url_for('control_center') }}">Control Center</a>
+      <a class="nav-link {{ 'active' if active_page == 'emergency' else '' }}" href="{{ url_for('emergency_priority') }}">Emergency Priority</a>
+      <a class="nav-link {{ 'active' if active_page == 'ai_engine' else '' }}" href="{{ url_for('ai_engine') }}">AI Engine</a>
+
+      <div class="nav-sec">INSIGHTS</div>
+      <a class="nav-link {{ 'active' if active_page == 'analytics' else '' }}" href="{{ url_for('analytics') }}">Analytics</a>
+      <a class="nav-link {{ 'active' if active_page == 'reports' else '' }}" href="{{ url_for('reports') }}">Reports</a>
+      <a class="nav-link {{ 'active' if active_page == 'alerts' else '' }}" href="{{ url_for('alerts_history') }}">
+        <span>Alerts &amp; History</span>
+        <span class="badge-red" id="navAlertBadge">{{ state.alerts | length }}</span>
+      </a>
+
+      <div class="nav-sec">SYSTEM</div>
+      <a class="nav-link {{ 'active' if active_page == 'settings' else '' }}" href="{{ url_for('settings_about') }}">Settings &amp; About</a>
+    </div>
+
+    <div class="side-foot">
+      <div>Mode: <strong id="sideMode">{{ state.mode }}</strong></div>
+      <div>Step: <strong id="sideStep">{{ state.step }}</strong> · Timer: <strong id="sideTimer">{{ state.phase_timer }}s</strong></div>
+    </div>
+  </aside>
+
+  <div class="main-wrap">
+    <header class="topbar">
+      <div class="topbar-title">{% block header_title %}Live Intersection Monitor{% endblock %}</div>
+      <div class="topbar-right">
+        <span>Mode: <strong id="topMode">{{ state.mode }}</strong></span>
+        <button class="btn" type="button" onclick="toggleTheme()">Toggle Theme</button>
+      </div>
+    </header>
+
+    <main class="content">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+
+  <script>
+    function toggleTheme() {
+      const html = document.documentElement;
+      const next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      html.setAttribute("data-theme", next);
+      fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ theme: next })
+      }).catch(() => {});
+    }
+  </script>
+  {% block extra_scripts %}{% endblock %}
+</body>
+</html>

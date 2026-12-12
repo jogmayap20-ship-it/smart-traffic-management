@@ -1,0 +1,184 @@
+{% extends "layout.html" %}
+{% block title %}AI Engine — JunctionIQ{% endblock %}
+{% block header_title %}Q-Learning Policy / AI Engine{% endblock %}
+
+{% block extra_head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+  .hm-grid {
+    display: grid;
+    grid-template-columns: 155px repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .hm-hdr {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--muted);
+    text-align: center;
+    padding: 6px;
+  }
+  .hm-row-lbl {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+  }
+  .hm-cell {
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    padding: 12px;
+    text-align: center;
+    font-weight: 700;
+    font-size: 14px;
+    color: #ffffff;
+    background: rgba(56, 189, 248, 0.45);
+  }
+  .hm-cell-high {
+    background: rgba(56, 189, 248, 0.78);
+  }
+  .hm-cell-low {
+    background: rgba(56, 189, 248, 0.25);
+  }
+  .conf-track {
+    width: 100%;
+    height: 14px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    overflow: hidden;
+    margin-top: 8px;
+  }
+  .conf-fill {
+    height: 100%;
+    width: 85%;
+    background: var(--green);
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div id="aiEngineData"
+     data-rewards="{{ q_info.reward_curve|join(',') }}"
+     data-confidence="{{ q_info.confidence }}">
+</div>
+
+<div class="grid-4">
+  <div class="panel">
+    <div class="stat-label">Policy Model</div>
+    <div class="stat-val" style="font-size:20px;">Q-Learning Policy</div>
+    <div class="stat-sub">AI Engine · {% if q_info.loaded %}Active Policy Loaded{% else %}Default Policy Active{% endif %}</div>
+  </div>
+
+  <div class="panel">
+    <div class="stat-label">State-Action Space</div>
+    <div class="stat-val" style="font-size:17px;">{{ q_info.shape_plain }}</div>
+    <div class="stat-sub">{% if q_info.shape %}Dimensions: {{ q_info.shape[0] }} × {{ q_info.shape[1] }} × {{ q_info.shape[2] }}{% else %}Low / Med / High queue × 2 signal actions{% endif %}</div>
+  </div>
+
+  <div class="panel">
+    <div class="stat-label">Exploration Rate (Epsilon)</div>
+    <div class="stat-val">{{ q_info.epsilon }}</div>
+    <div class="stat-sub">Balanced exploration vs. greedy policy</div>
+  </div>
+
+  <div class="panel">
+    <div class="stat-label">Chosen Action Confidence</div>
+    <div class="stat-val sig-green" id="confPctText">{{ q_info.confidence }}</div>
+    <div class="conf-track">
+      <div class="conf-fill" id="confFillBar"></div>
+    </div>
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="panel">
+    <h3 style="margin:0 0 6px;font-size:15px;">Q-Value Heatmap (Sample State Rows × Actions)</h3>
+    <div class="stat-sub" style="margin-bottom:8px;">Higher values indicate stronger expected cumulative return for that signal choice.</div>
+
+    <div class="hm-grid">
+      <div></div>
+      <div class="hm-hdr">Action 0: Keep / NS</div>
+      <div class="hm-hdr">Action 1: Switch / EW</div>
+
+      {% for row in q_info.q_values %}
+      <div class="hm-row-lbl">State Row {{ loop.index }}</div>
+      {% for val in row %}
+      <div class="hm-cell{% if val >= 5.0 %} hm-cell-high{% elif val < 3.0 %} hm-cell-low{% endif %}">{{ val }}</div>
+      {% endfor %}
+      {% endfor %}
+    </div>
+
+    <div class="panel-sub" style="margin-top:12px;margin-bottom:0;">
+      <strong>Current Decision:</strong> {{ state.ai_explanation }}
+    </div>
+  </div>
+
+  <div class="panel">
+    <h3 style="margin:0 0 8px;font-size:15px;">Training Reward Curve</h3>
+    <canvas id="rewardCurveChart" height="190"></canvas>
+    <div class="stat-sub" style="margin-top:8px;">
+      {% if q_info.min_val is not none and q_info.max_val is not none %}
+      Value range: {{ q_info.min_val }} to {{ q_info.max_val }} (mean {{ q_info.mean_val }})
+      {% else %}
+      Episode rewards trend upward as the Q-Learning policy converges.
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+  (function () {
+    var el = document.getElementById("aiEngineData");
+    var confRaw = el ? Number(el.getAttribute("data-confidence")) : 0.88;
+    var pct = Math.max(5, Math.min(100, Math.round((isNaN(confRaw) ? 0.88 : confRaw) * 100)));
+    var pctEl = document.getElementById("confPctText");
+    var barEl = document.getElementById("confFillBar");
+    if (pctEl) pctEl.textContent = pct + "%";
+    if (barEl) barEl.style.width = pct + "%";
+
+    if (typeof Chart === "undefined") return;
+    var raw = el ? el.getAttribute("data-rewards") : "";
+    var rewards = raw ? raw.split(",").map(function (v) { return Number(v); }) : [-180, -142, -110, -84, -62, -45, -31, -22, -16, -12];
+    var labels = rewards.map(function (_, idx) { return "Ep " + (idx + 1); });
+
+    var isLight = document.documentElement.getAttribute("data-theme") === "light";
+    var textClr = isLight ? "#1e293b" : "#f1f5f9";
+    var gridClr = isLight ? "rgba(15,23,42,0.12)" : "rgba(226,232,240,0.14)";
+
+    new Chart(document.getElementById("rewardCurveChart"), {
+      type: "line",
+      data: {
+        labels: labels,
+        datasets: [{
+          label: "Episode Reward",
+          data: rewards,
+          borderColor: "#4ade80",
+          backgroundColor: "rgba(74, 222, 128, 0.15)",
+          fill: true,
+          tension: 0.25
+        }]
+      },
+      options: {
+        responsive: true,
+        plugins: { legend: { labels: { color: textClr } } },
+        scales: {
+          x: {
+            ticks: { color: textClr },
+            grid: { color: gridClr },
+            title: { display: true, text: "Simulation step", color: textClr }
+          },
+          y: {
+            ticks: { color: textClr },
+            grid: { color: gridClr },
+            title: { display: true, text: "Waiting time (s)", color: textClr }
+          }
+        }
+      }
+    });
+  })();
+</script>
+{% endblock %}

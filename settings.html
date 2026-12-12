@@ -1,0 +1,89 @@
+{% extends "layout.html" %}
+{% block title %}Settings &amp; About — JunctionIQ{% endblock %}
+{% block header_title %}Settings &amp; About{% endblock %}
+
+{% block content %}
+<div class="panel-sub" id="settingsMsg" style="display:none;border-color:var(--green);">
+  <strong>Settings saved</strong>
+</div>
+
+<div class="grid-2">
+  <div class="panel">
+    <h3 style="margin:0 0 10px;font-size:15px;">System Preferences</h3>
+    <div style="margin-bottom:10px;">
+      <label class="stat-sub" style="display:block;">Role</label>
+      <select id="roleSelect" class="btn" style="width:100%;margin-top:4px;">
+        <option value="Admin" {% if state.settings.role == "Admin" %}selected{% endif %}>Admin</option>
+        <option value="Viewer" {% if state.settings.role == "Viewer" %}selected{% endif %}>Viewer</option>
+      </select>
+    </div>
+    <div style="margin-bottom:10px;">
+      <label class="stat-sub" style="display:block;">Units</label>
+      <select id="unitsSelect" class="btn" style="width:100%;margin-top:4px;">
+        <option value="Metric (km/h, L, kg)" {% if "Metric" in state.settings.units %}selected{% endif %}>Metric (km/h, L, kg)</option>
+        <option value="Imperial (mph, gal, lb)" {% if "Imperial" in state.settings.units %}selected{% endif %}>Imperial (mph, gal, lb)</option>
+      </select>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;">
+      <div>
+        <label class="stat-sub" style="display:block;">Min Green (s)</label>
+        <input id="minGreenInput" type="number" min="5" max="30" value="{{ state.settings.min_green }}" class="btn" style="width:100%;margin-top:4px;" />
+      </div>
+      <div>
+        <label class="stat-sub" style="display:block;">Max Green (s)</label>
+        <input id="maxGreenInput" type="number" min="20" max="90" value="{{ state.settings.max_green }}" class="btn" style="width:100%;margin-top:4px;" />
+      </div>
+    </div>
+    <button type="button" class="btn btn-primary" id="saveSettingsBtn">Save Settings</button>
+  </div>
+
+  <div class="panel">
+    <h3 style="margin:0 0 10px;font-size:15px;">About JunctionIQ</h3>
+    <p style="font-size:13px;line-height:1.5;margin-top:0;">
+      Adaptive 4-way traffic signal optimization using Q-learning, achieving about 78% reduction in waiting time compared to unoptimized fixed-timer baselines.
+    </p>
+    <div class="panel-sub">
+      <div class="stat-label" style="margin-bottom:6px;">Pipeline</div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;font-weight:700;white-space:nowrap;overflow-x:auto;">
+        <span>Sensors</span>
+        <span>→</span>
+        <span>Q-Learning</span>
+        <span>→</span>
+        <span>Signal Output</span>
+        <span>→</span>
+        <span>Dashboard</span>
+      </div>
+    </div>
+    <div class="panel-sub" style="margin-bottom:0;">
+      <div class="stat-label" style="margin-bottom:4px;">Team Members</div>
+      <div style="font-size:13px;">{{ team_members | join(", ") }}</div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+  (function () {
+    const btn = document.getElementById("saveSettingsBtn");
+    if (!btn) return;
+    btn.addEventListener("click", async function () {
+      const payload = {
+        role: document.getElementById("roleSelect").value,
+        units: document.getElementById("unitsSelect").value,
+        min_green: parseInt(document.getElementById("minGreenInput").value, 10),
+        max_green: parseInt(document.getElementById("maxGreenInput").value, 10)
+      };
+      const res = await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) {
+        const banner = document.getElementById("settingsMsg");
+        banner.style.display = "block";
+      }
+    });
+  })();
+</script>
+{% endblock %}

@@ -1,0 +1,154 @@
+{% extends "layout.html" %}
+{% block title %}Intersection Map — JunctionIQ{% endblock %}
+{% block header_title %}City Corridor Intersection Map{% endblock %}
+
+{% block extra_head %}
+<style>
+  .j-card {
+    margin: 0;
+    border: 1px solid var(--border);
+    cursor: pointer;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .j-card-live {
+    border-color: var(--accent);
+  }
+  .j-card-selected {
+    outline: 2px solid var(--accent);
+    border-color: var(--accent);
+  }
+  .j-live-badge {
+    background: var(--green);
+  }
+  .j-detail-box {
+    margin-top: 16px;
+    padding: 14px 16px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="panel">
+  <h3 style="margin:0 0 6px;font-size:16px;">Corridor Overview (Click Any Junction to Inspect · J1 Opens Live Monitor)</h3>
+  <div class="stat-sub" style="margin-bottom:14px;">
+    Live telemetry is active on <strong>J1</strong>; surrounding corridor nodes display simulated demo metrics.
+  </div>
+
+  <div class="panel-sub" style="margin-bottom:16px;">
+    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
+      {% for j in junctions %}
+      <div style="display:flex;align-items:center;gap:8px;font-size:13px;">
+        <span class="dot dot-{{ j.status }}"></span>
+        <strong>{{ j.id }}</strong>
+        <span>{{ j.name }}</span>
+        {% if loop.first %}
+        <span class="badge-red j-live-badge">LIVE</span>
+        {% else %}
+        <span class="stat-sub">(Demo data)</span>
+        {% endif %}
+      </div>
+      {% if not loop.last %}<span style="color:var(--muted);font-weight:700;">———</span>{% endif %}
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="grid-2">
+    {% for j in junctions %}
+    {% set congestion_label = "Low Congestion" if j.status == "green" else ("Moderate Congestion" if j.status == "amber" else "High Congestion") %}
+    {% set wait_val = state.avg_wait if loop.first else j.wait_sec %}
+    <div
+      class="panel-sub j-card{% if loop.first %} j-card-live j-card-selected{% endif %}"
+      data-jid="{{ j.id }}"
+      data-jname="{{ j.name }}"
+      data-jstatus="{{ j.status }}"
+      data-jcongestion="{{ congestion_label }}"
+      data-jwait="{{ wait_val }}s"
+      data-jlive="{{ 'true' if loop.first else 'false' }}"
+      onclick="selectJunctionCard(this)"
+    >
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span class="dot dot-{{ j.status }}"></span>
+          <strong style="font-size:15px;">{{ j.id }} · {{ j.name }}</strong>
+        </div>
+        {% if loop.first %}
+        <span class="badge-red j-live-badge">LIVE</span>
+        {% else %}
+        <span class="stat-sub" style="margin:0;">Demo data</span>
+        {% endif %}
+      </div>
+
+      <div style="display:flex;gap:18px;font-size:13px;margin-bottom:10px;">
+        <div>
+          Congestion:
+          <strong>{{ congestion_label }}</strong>
+        </div>
+        <div>
+          Avg Wait:
+          <strong>{{ wait_val }}s</strong>
+        </div>
+      </div>
+
+      {% if loop.first %}
+      <a href="{{ url_for('live_monitor') }}" class="btn btn-primary" onclick="event.stopPropagation();">Open Live Monitor</a>
+      {% else %}
+      <span class="stat-sub">Simulated corridor node (Demo data) — click to view details</span>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+
+  <div class="panel-sub j-detail-box" id="selectedJunctionPanel">
+    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
+      <div>
+        <div class="stat-sub" id="jdBadge" style="margin-bottom:4px;">J1 · LIVE SIMULATION</div>
+        <h4 id="jdTitle" style="margin:0;font-size:15px;">J1 · MG Road &amp; Residency Junction</h4>
+      </div>
+      <a id="jdLiveBtn" href="{{ url_for('live_monitor') }}" class="btn btn-primary">Open Live Monitor</a>
+    </div>
+    <div class="stat-sub" id="jdSummary" style="margin-top:8px;margin-bottom:0;">
+      Congestion: Low Congestion · Avg Wait: {{ state.avg_wait }}s · Active Phase: {{ state.active_phase }}
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+  (function () {
+    const nodeNotes = {
+      J1: "Live RL-controlled intersection with real-time queue & phase state.",
+      J2: "Simulated corridor node (Demo data) · Feeder junction upstream of J1.",
+      J3: "Simulated corridor node (Demo data) · Arterial crossing on corridor.",
+      J4: "Simulated corridor node (Demo data) · High-flow merging approach."
+    };
+
+    window.selectJunctionCard = function (card) {
+      document.querySelectorAll(".j-card").forEach(function (el) {
+        el.classList.remove("j-card-selected");
+      });
+      card.classList.add("j-card-selected");
+
+      const jid = card.dataset.jid;
+      const jname = card.dataset.jname;
+      const congestion = card.dataset.jcongestion;
+      const wait = card.dataset.jwait;
+      const isLive = card.dataset.jlive === "true";
+
+      document.getElementById("jdBadge").textContent = isLive
+        ? jid + " · LIVE SIMULATION"
+        : jid + " · DEMO DATA";
+      document.getElementById("jdTitle").textContent = jid + " · " + jname;
+      document.getElementById("jdSummary").textContent =
+        "Congestion: " + congestion + " · Avg Wait: " + wait + " · " + (nodeNotes[jid] || "");
+
+      const liveBtn = document.getElementById("jdLiveBtn");
+      if (liveBtn) {
+        liveBtn.style.display = isLive ? "inline-block" : "none";
+      }
+    };
+  })();
+</script>
+{% endblock %}
